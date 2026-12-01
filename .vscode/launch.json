@@ -1,0 +1,46 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "AoC: current solution file (example, both parts)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${file}",
+      "args": ["--example"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "AoC: current solution file (real input, part 1)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${file}",
+      "args": ["--part", "1"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "AoC: current solution file (example, part 2)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${file}",
+      "args": ["--example", "--part", "2"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "AoC: aoc.py --run (prompts for day/year)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/aoc.py",
+      "args": ["--run", "${input:day}", "${input:year}", "--example"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    }
+  ],
+  "inputs": [
+    { "id": "day", "type": "promptString", "description": "Day" },
+    { "id": "year", "type": "promptString", "description": "Year" }
+  ]
+}

@@ -1,0 +1,12 @@
+# Secrets and personal puzzle data (the AoC author asks that inputs are not published)
+.env
+inputs/
+
+# Local state: throttle timestamp, submission log
+.aoc_cache/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
