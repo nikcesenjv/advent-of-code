@@ -17,18 +17,21 @@ def puzzle_url(year: int, day: int) -> str:
     return f"https://adventofcode.com/{year}/day/{day}"
 
 
+def render_solution(year: int, day: int, lang: str = PYTHON) -> str:
+    """Text of a new, untouched stub."""
+    return get_language(lang).template().substitute(
+        year=year, day=day, day2=f"{day:02d}", url=puzzle_url(year, day))
+
+
 def create_solution(year: int, day: int, root: Path = ROOT, lang: str = PYTHON) -> tuple[Path, bool]:
     """Write the stub unless the file exists. Returns (path, created)."""
-    language = get_language(lang)
-    path = language.solution_path(year, day, root)
+    path = get_language(lang).solution_path(year, day, root)
 
     if path.exists():
         return path, False
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        language.template().substitute(
-            year=year, day=day, day2=f"{day:02d}", url=puzzle_url(year, day)))
+    path.write_text(render_solution(year, day, lang))
 
     return path, True
 
