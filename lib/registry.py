@@ -29,6 +29,7 @@ class Language:
     ext: str
     run: str                # shell command; {src} = solution file, {out} = build result
     build: str = ""         # optional compile step
+    check: str = ""         # CI compile check for languages without a build step
     mounts: tuple[str, ...] = ()  # extra project files the container needs
 
     @property

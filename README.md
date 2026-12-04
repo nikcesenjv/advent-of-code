@@ -20,8 +20,8 @@ flowchart LR
 - **One contract:** input on stdin, part number as the argument, only the answer on stdout.
 - **Isolation:** each run is a throwaway container without network; it sees `solutions/` and its own
   language folder, read-only. `.env` and the session cookie never reach it.
-- **CI** (`.github/workflows/ci.yml`): unit tests, then every language container is built and run on
-  made-up input (`python ci/smoke.py`).
+- **CI** (`.github/workflows/ci.yml`): unit tests, every language container is built and run on
+  made-up input (`python ci/smoke.py`), and every solution is compiled (`python ci/check_solutions.py`).
 
 ```text
 aoc.py                    CLI (orchestrator)
@@ -143,7 +143,8 @@ Create `languages/<name>/` - no other code changes:
 
 1. `Dockerfile` - a Debian-based image of the language (the runner needs `bash`).
 2. `language.toml` - `ext`, `run` (`{src}` = solution file, `{out}` = build result) and, for compiled
-   languages, `build`. Optional: `key` (the `--lang` value), `mounts` (extra project files).
+   languages, `build`. Optional: `key` (the `--lang` value), `mounts` (extra project files), `check`
+   (compile check for CI in languages without `build`).
 3. `template.<ext>.tmpl` - a new solution; placeholders `$year`, `$day`, `$day2`, `$url` (a literal `$` is `$$`).
 
 ## Debugging

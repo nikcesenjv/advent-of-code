@@ -1,3 +1,5 @@
 key = "py"  # --lang value (default: the folder name)
 ext = "py"
 run = "python /work/languages/python/runner.py {src}"
+# CI: does the solution compile? (languages with a `build` step use that instead)
+check = "python -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], \"exec\")' {src}"
