@@ -4,6 +4,15 @@ CLI that scaffolds each puzzle day, downloads your input, extracts the example,
 runs your solution and submits answers - so you only write `parse`, `part1`, `part2`.
 Supports 10 languages (Python, Java, Go, JavaScript, TypeScript, Ruby, PHP, C, Rust, Bash), each in its own container.
 
+## AI disclaimer
+
+I write the Python solutions myself, and occasionally the Java ones. For the orchestration and to
+explore agentic workflows, I use AI, including to rewrite the solutions into the other languages.
+
+**Where the project is heading:** I write a solution once, an AI agent ports it to the other languages,
+and each port is accepted only if its answers match the Python ones. This is an idea for the next
+steps, not an automated pipeline yet.
+
 ## Architecture
 
 ```mermaid
@@ -133,7 +142,7 @@ The other templates follow the same idea, with helpers next to each template:
 | `rust` | `rust` | `utils.rs` | `eprintln!` |
 | `bash` | `bash` | `utils.sh` (`lines`, `ints`, `counter`) | `echo ... >&2` |
 
-Day 1 of 2026 is solved in all ten languages (`solutions/2026/*/day01.*`).
+Days 1 to 4 of 2026 are solved in all ten languages (`solutions/2026/*/`).
 
 ## Languages
 
