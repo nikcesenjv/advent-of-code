@@ -1,0 +1,4 @@
+ext = "go"
+build = "go build -o {out} {src}"
+run = "{out}"
+mounts = ["go.mod"]  # extra project files the container needs

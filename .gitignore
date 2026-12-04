@@ -10,3 +10,7 @@ inputs/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Editor / IDE settings
+.idea/
+.vscode/

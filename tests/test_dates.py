@@ -60,6 +60,7 @@ def test_unlock_is_0500_utc():
 def test_one_second_before_unlock_rejected_exactly_at_unlock_accepted():
     with pytest.raises(DateError, match="not unlocked yet"):
         validate_puzzle(2024, 5, utc(2024, 12, 5, 4, 59, 59))
+
     validate_puzzle(2024, 5, utc(2024, 12, 5, 5, 0, 0))
 
 
@@ -101,6 +102,7 @@ def test_current_puzzle_after_event_end():
     assert current_puzzle(utc(2024, 12, 25, 12)) == (2024, 25)
     with pytest.raises(DateError, match="no puzzle for December 26"):
         current_puzzle(utc(2024, 12, 26, 12))
+
     assert current_puzzle(utc(2025, 12, 12, 12)) == (2025, 12)
     with pytest.raises(DateError, match="days 1-12"):
         current_puzzle(utc(2025, 12, 13, 12))

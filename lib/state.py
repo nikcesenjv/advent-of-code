@@ -40,6 +40,7 @@ class SubmissionLog:
     def wrong_hint(self, year: int, day: int, level: int, answer: str) -> str | None:
         """None if `answer` was never rejected; otherwise the hint ('' if there was none)."""
         wrong = self._entry(year, day, level)["wrong"]
+
         return wrong.get(answer)
 
     def record_correct(self, year: int, day: int, level: int, answer: str) -> None:

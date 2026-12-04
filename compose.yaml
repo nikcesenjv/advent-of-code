@@ -1,0 +1,22 @@
+# Run from the project root. The project is mounted at the same path as on the host,
+# so that the volume paths aoc.py passes to Docker are valid there.
+x-aoc: &aoc
+  build: .
+  image: aoc-helper
+  working_dir: ${PWD}
+
+services:
+  # Orchestrator: gets the Docker socket (full control of Docker on this machine)
+  # to start one container per language.
+  aoc:
+    <<: *aoc
+    volumes:
+      - ${PWD}:${PWD}
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  test:
+    <<: *aoc
+    volumes:
+      - ${PWD}:${PWD}
+    entrypoint: ["python", "-m", "pytest", "-p", "no:cacheprovider"]
+    network_mode: none

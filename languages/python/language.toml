@@ -1,0 +1,3 @@
+key = "py"  # --lang value (default: the folder name)
+ext = "py"
+run = "python /work/languages/python/runner.py {src}"

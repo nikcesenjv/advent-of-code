@@ -45,6 +45,7 @@ class FakeHttp:
 
     def request(self, method, url, **kw):
         self.calls.append((method, url, kw))
+
         return SimpleNamespace(status_code=self.status, text=self.text)
 
 
@@ -93,9 +94,11 @@ def test_missing_credentials(monkeypatch):
     monkeypatch.delenv("AOC_USER_AGENT", raising=False)
     with pytest.raises(ConfigError, match="AOC_SESSION"):
         AocClient()
+
     monkeypatch.setenv("AOC_SESSION", "abc")
     with pytest.raises(ConfigError, match="AOC_USER_AGENT"):
         AocClient()
+
     monkeypatch.setenv("AOC_USER_AGENT", "github.com/<me>/aoc by <mail>")
     with pytest.raises(ConfigError, match="placeholder"):
         AocClient()

@@ -13,12 +13,9 @@ def day_name(day: int) -> str:
     return f"day{day:02d}"
 
 
-def solution_path(year: int, day: int, root: Path = ROOT) -> Path:
-    return root / "solutions" / str(year) / f"{day_name(day)}.py"
-
-
 def input_path(year: int, day: int, example: bool = False, root: Path = ROOT) -> Path:
     suffix = "_example" if example else ""
+
     return root / "inputs" / str(year) / f"{day_name(day)}{suffix}.txt"
 
 

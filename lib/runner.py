@@ -1,26 +1,29 @@
-"""Locate, import and run a day's solution.
+"""Run a solution in a throwaway container of its language.
 
-Contract for `solutions/<year>/dayXX.py`: optional `parse(raw) -> data`
-(default: raw text), then `part1(data)` and `part2(data)`. `parse` is called
-freshly for each part, so a part may mutate its data without affecting the other.
+One container per run: it compiles (if needed), then runs each part. Timing is
+measured inside the container, so Docker's start-up time is not included.
+The container has no network and sees only `solutions/` and its own language folder
+(read-only); the input is piped through stdin, so `.env` and the session cookie never
+reach it. The image is built from `languages/<folder>/Dockerfile` on first use.
 """
 
 from __future__ import annotations
 
-import argparse
-import importlib.util
-import pdb
-import re
+import base64
+import hashlib
+import shlex
+import subprocess
 import sys
-import time
-import traceback
 from collections.abc import Callable
 from pathlib import Path
-from types import ModuleType
-from typing import Any
 
 from .errors import AocError
-from .paths import ROOT, display, input_path, solution_path
+from .paths import ROOT, display, input_path
+from .registry import Language
+
+MARK = "@@aoc"
+BINARY = "/tmp/solution"
+WORKDIR = "/work"
 
 
 def fmt_time(seconds: float) -> str:
@@ -33,32 +36,14 @@ def fmt_time(seconds: float) -> str:
     return f"{seconds:.2f} s"
 
 
-def parse_solution_path(path: str | Path) -> tuple[int, int]:
-    """`.../solutions/2024/day05.py` -> (2024, 5)."""
-    p = Path(path).resolve()
-    m = re.fullmatch(r"day(\d{2})", p.stem)
-
-    if not m or not p.parent.name.isdigit():
-        raise AocError(f"Cannot infer year/day from '{path}'. Expected solutions/<year>/dayXX.py.")
-
-    return int(p.parent.name), int(m.group(1))
-
-
-def load_module(year: int, day: int, root: Path = ROOT) -> ModuleType:
-    """Import `solutions/<year>/dayXX.py` by path."""
-    path = solution_path(year, day, root)
+def find_solution(lang: Language, year: int, day: int, root: Path = ROOT) -> Path:
+    path = lang.solution_path(year, day, root)
     if not path.exists():
         raise AocError(
             f"{display(path, root)} does not exist. Create it with: "
-            f"python aoc.py --new {day} {year}")
+            f"python aoc.py --new {day} {year} --lang {lang.key}")
 
-    spec = importlib.util.spec_from_file_location(f"solution_{year}_{day:02d}", path)
-
-    assert spec and spec.loader
-
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return path
 
 
 def read_input(year: int, day: int, example: bool = False, root: Path = ROOT) -> str:
@@ -76,77 +61,126 @@ def read_input(year: int, day: int, example: bool = False, root: Path = ROOT) ->
     return text
 
 
-def run_part(module: Any, raw: str, part: int) -> tuple[Any, float, float]:
-    """Run one part. Returns (answer, parse_seconds, solve_seconds)."""
-    func: Callable | None = getattr(module, f"part{part}", None)
-    if func is None:
-        raise AocError(f"The solution has no part{part}() function.")
+def build_script(lang: Language, src: str, parts: tuple[int, ...]) -> str:
+    """Bash script that reports `@@aoc <step> <microseconds> <base64 stdout>` lines."""
+    fields = {"src": shlex.quote(src), "out": BINARY}
+    script = [
+        "set -e",
+        "export LC_ALL=C",  # EPOCHREALTIME must use a '.' decimal separator
+        "cat > /tmp/input",
+        "now() { echo ${EPOCHREALTIME/./}; }",
+    ]
+    if lang.build:
+        script += [
+            "t=$(now)",
+            f"{lang.build.format(**fields)} >&2",
+            f'echo "{MARK} build $(( $(now) - t )) -"',
+        ]
 
-    parse: Callable = getattr(module, "parse", None) or (lambda s: s)
-    t0 = time.perf_counter()
-    data = parse(raw)
-    t1 = time.perf_counter()
-    answer = func(data)
-    t2 = time.perf_counter()
+    for part in parts:
+        script += [
+            "t=$(now)",
+            f"{lang.run.format(**fields)} {part} < /tmp/input > /tmp/answer",
+            "d=$(( $(now) - t ))",
+            f'echo "{MARK} {part} $d $(base64 -w0 /tmp/answer)"',
+        ]
 
-    return answer, t1 - t0, t2 - t1
+    return "\n".join(script)
+
+
+def image_name(lang: Language) -> str:
+    """Tagged with the Dockerfile's hash, so editing it triggers a rebuild."""
+    digest = hashlib.sha256((lang.home / "Dockerfile").read_bytes()).hexdigest()[:12]
+
+    return f"aoc-{lang.key}:{digest}"
+
+
+def docker_command(lang: Language, script: str, root: Path = ROOT) -> list[str]:
+    cmd = ["docker", "run", "--rm", "-i", "--init", "--network", "none",
+           "-v", f"aoc-cache-{lang.key}:/cache", "-w", WORKDIR]
+    # same layout as in the project, so imports work in the container and in your editor
+    for item in ("solutions", f"languages/{lang.folder}", *lang.mounts):
+        cmd += ["-v", f"{root / item}:{WORKDIR}/{item}:ro"]
+
+    return cmd + [image_name(lang), "bash", "-c", script]
+
+
+def ensure_image(lang: Language) -> None:
+    """Build the language's image if it is missing (with visible progress)."""
+    image = image_name(lang)
+    try:
+        if subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode == 0:
+            return
+
+        print(f"Building the {lang.key} container (first use) ...", flush=True)
+        built = subprocess.run(["docker", "build", "-t", image, str(lang.home)])
+
+    except FileNotFoundError:
+        raise AocError("Docker is not installed (no `docker` command found).") from None
+
+    if built.returncode != 0:
+        raise AocError(f"Could not build {image}. Is Docker running?")
+
+
+def parse_report(stdout: str) -> dict[str, tuple[float, str]]:
+    """{step: (seconds, output)} from the script's report lines."""
+    report = {}
+    for line in stdout.splitlines():
+        if not line.startswith(MARK + " "):
+            continue
+
+        _, step, micros, payload = (line.split(" ") + [""])[:4]
+        output = "" if payload == "-" else base64.b64decode(payload).decode(errors="replace")
+        report[step] = (int(micros) / 1e6, output.strip())
+
+    return report
 
 
 def run_day(
+    lang: Language,
     year: int,
     day: int,
     *,
     example: bool = False,
     parts: tuple[int, ...] = (1, 2),
-    post_mortem: bool = False,
-    module: Any = None,
     root: Path = ROOT,
-    out: Callable[[str], None] = print) -> dict[int, Any]:
+    out: Callable[[str], None] = print) -> dict[int, str | None]:
 
-    """Run the requested parts and print answers + timings. Returns {part: answer}."""
-    module = module or load_module(year, day, root)
+    """Run the requested parts in Docker and print answers + timings. Returns {part: answer}."""
+    path = find_solution(lang, year, day, root)
     raw = read_input(year, day, example, root)
-    out(f"AoC {year} day {day:02d} ({'example' if example else 'real input'})")
+    src = f"{WORKDIR}/{path.relative_to(root).as_posix()}"
+    ensure_image(lang)
+    out(f"AoC {year} day {day:02d} [{lang.key}] ({'example' if example else 'real input'})")
 
-    results: dict[int, Any] = {}
+    sys.stdout.flush()  # keep the header above container output when piped
+    # stderr is not captured: compiler errors and debug prints go straight to the terminal
+    proc = subprocess.run(
+        docker_command(lang, build_script(lang, src, parts), root),
+        input=raw, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+    report = parse_report(proc.stdout)
+
+    if "build" in report:
+        out(f"Build: {fmt_time(report['build'][0])}")
+
+    results: dict[int, str | None] = {}
     for part in parts:
-        try:
-            answer, parse_t, solve_t = run_part(module, raw, part)
-        except AocError:
-            raise
-        except Exception:
-            if not post_mortem:
-                raise
-            traceback.print_exc()
-            pdb.post_mortem()
-            raise SystemExit(1) from None
-        results[part] = answer
-        if answer is None:
-            out(f"Part {part}: (not implemented - part{part}() returned None)")
+        if str(part) not in report:
+            break
+
+        seconds, answer = report[str(part)]
+        if "\n" in answer:
+            raise AocError(f"Part {part} printed several lines to stdout; print only the answer "
+                           "and send debug output to stderr.")
+
+        results[part] = answer or None
+        if answer:
+            out(f"Part {part}: {answer}    [run {fmt_time(seconds)}]")
         else:
-            out(f"Part {part}: {answer}    [parse {fmt_time(parse_t)}, solve {fmt_time(solve_t)}]")
+            out(f"Part {part}: (not implemented - nothing printed)")
+
+    if proc.returncode != 0:
+        raise AocError(f"The {lang.key} solution failed in Docker (exit {proc.returncode}); "
+                       "see the output above.")
+
     return results
-
-
-def run_file(file: str, argv: list[str] | None = None) -> None:
-    """Entry point for `python solutions/2024/day05.py [--example] [--part N] [--pdb]`."""
-    ap = argparse.ArgumentParser(description="Run this day's solution.")
-    ap.add_argument("-e", "--example", action="store_true", help="use dayXX_example.txt")
-    ap.add_argument("-p", "--part", type=int, choices=(1, 2), help="run only this part")
-    ap.add_argument("--pdb", action="store_true", help="open pdb post-mortem on an exception")
-    args = ap.parse_args(argv)
-
-    try:
-        year, day = parse_solution_path(file)
-        run_day(
-            year,
-            day,
-            example=args.example,
-            parts=(args.part,) if args.part else (1, 2),
-            post_mortem=args.pdb,
-            module=sys.modules["__main__"],  # the running file itself, no double import
-        )
-
-    except AocError as e:
-        print(f"error: {e}", file=sys.stderr)
-        raise SystemExit(1) from None

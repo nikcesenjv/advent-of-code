@@ -1,0 +1,4 @@
+# Only the requirement files go into the build: .env, inputs/ and the cache can never end up in the image.
+*
+!requirements.txt
+!requirements-dev.txt

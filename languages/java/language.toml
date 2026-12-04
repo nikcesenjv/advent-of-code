@@ -1,0 +1,3 @@
+ext = "java"
+build = "javac -encoding UTF-8 -d {out} {src} /work/languages/java/Utils.java"
+run = "java -cp {out} Solution"

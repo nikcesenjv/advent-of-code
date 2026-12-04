@@ -1,10 +1,13 @@
+import io
 from types import SimpleNamespace
 
 import pytest
 
 from lib.errors import AocError
-from lib.paths import input_path, solution_path
-from lib.runner import parse_solution_path, run_day, run_part
+from languages.python.runner import run_file, serve, solve
+from lib.paths import input_path
+from lib.registry import get_language
+from lib.runner import read_input
 from lib.scaffold import create_solution, ensure_example, ensure_input, extract_example
 from lib.state import SubmissionLog
 
@@ -16,6 +19,7 @@ class FakeClient:
 
     def fetch_input(self, year, day):
         self.input_calls += 1
+
         return self.input_text
 
     def fetch_description(self, year, day):
@@ -24,7 +28,7 @@ class FakeClient:
 
 def test_create_solution_never_overwrites(tmp_path):
     path, created = create_solution(2024, 5, tmp_path)
-    assert created and path == solution_path(2024, 5, tmp_path)
+    assert created and path == get_language("py").solution_path(2024, 5, tmp_path)
     path.write_text("# my work")
     _, created = create_solution(2024, 5, tmp_path)
     assert not created and path.read_text() == "# my work"
@@ -66,42 +70,48 @@ def test_example_extracted_or_empty_fallback(tmp_path):
     assert status2 == "empty" and path2.read_text() == ""
 
 
-def test_parse_solution_path():
-    assert parse_solution_path("solutions/2024/day05.py") == (2024, 5)
-    with pytest.raises(AocError):
-        parse_solution_path("solutions/foo/bar.py")
-
-
-def test_run_part_parse_optional_and_timed():
+def test_solve_parse_is_optional_and_missing_part_is_reported():
     mod = SimpleNamespace(part1=lambda d: len(d))
-    answer, _, _ = run_part(mod, "abc", 1)
-    assert answer == 3
+    assert solve(mod, "abc", 1)[0] == 3
     mod = SimpleNamespace(parse=lambda s: s.split(), part2=lambda d: d)
-    assert run_part(mod, "a b", 2)[0] == ["a", "b"]
-    with pytest.raises(AocError, match="part1"):
-        run_part(mod, "x", 1)
+    assert solve(mod, "a b", 2)[0] == ["a", "b"]
+    with pytest.raises(SystemExit, match="part1"):
+        solve(mod, "x", 1)
 
 
-def test_run_day_end_to_end(tmp_path):
+def test_container_mode_keeps_stdout_for_the_answer(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "day05.py"
+    path.write_text("def part1(d):\n    print('debug')\n    return int(d)\n\ndef part2(d):\n    pass\n")
+    for part, expected in ((1, "41\n"), (2, "")):
+        monkeypatch.setattr("sys.stdin", io.StringIO("41\n"))
+        serve(path, part)
+        assert capsys.readouterr().out == expected
+
+
+def test_solution_file_runs_directly(tmp_path, capsys):
     path, _ = create_solution(2024, 5, tmp_path)
-    path.write_text("def part1(d):\n    return int(d)\n\ndef part2(d):\n    pass\n")
+    with pytest.raises(SystemExit, match="missing or empty"):
+        run_file(str(path), [])
+
     input_path(2024, 5, root=tmp_path).parent.mkdir(parents=True)
     input_path(2024, 5, root=tmp_path).write_text("41\n")
-    out = []
-    res = run_day(2024, 5, root=tmp_path, out=out.append)
-    assert res == {1: 41, 2: None}
-    assert "not implemented" in out[-1]
+    run_file(str(path), [], module=SimpleNamespace(part1=lambda d: int(d), part2=lambda d: None))
+    out = capsys.readouterr().out
+    assert "Part 1: 41" in out and "not implemented" in out
+
+    with pytest.raises(SystemExit, match="cannot infer"):
+        run_file("solutions/foo/bar.py", [])
 
 
-def test_run_day_missing_or_empty_input(tmp_path):
-    path, _ = create_solution(2024, 5, tmp_path)
+def test_missing_or_empty_input(tmp_path):
     with pytest.raises(AocError, match="not found"):
-        run_day(2024, 5, root=tmp_path, out=lambda s: None)
+        read_input(2024, 5, root=tmp_path)
+
     ex = input_path(2024, 5, example=True, root=tmp_path)
     ex.parent.mkdir(parents=True)
     ex.write_text("")
     with pytest.raises(AocError, match="empty"):
-        run_day(2024, 5, example=True, root=tmp_path, out=lambda s: None)
+        read_input(2024, 5, example=True, root=tmp_path)
 
 
 def test_submission_log_remembers_wrong_answers(tmp_path):

@@ -32,8 +32,10 @@ def now_eastern(now: datetime | None = None) -> datetime:
     """Current time in US/Eastern; `now` (must be tz-aware) overrides the clock."""
     if now is None:
         return datetime.now(EASTERN)
+
     if now.tzinfo is None:
         raise ValueError("`now` must be timezone-aware")
+
     return now.astimezone(EASTERN)
 
 
@@ -46,9 +48,11 @@ def validate_puzzle(year: int, day: int, now: datetime | None = None) -> None:
     """Raise `DateError` unless (year, day) exists and is already unlocked."""
     if year < FIRST_YEAR:
         raise DateError(f"Year {year} is invalid: Advent of Code started in {FIRST_YEAR}.")
+
     last = days_in_year(year)
     if not 1 <= day <= last:
         raise DateError(f"Day {day} is invalid for {year}: that event has days 1-{last}.")
+
     unlock = unlock_time(year, day)
     if now_eastern(now) < unlock:
         local = unlock.astimezone(LOCAL)
@@ -67,12 +71,14 @@ def current_puzzle(now: datetime | None = None) -> tuple[int, int]:
             f"There is no puzzle today: Advent of Code runs only in December "
             f"(it is {eastern:%Y-%m-%d} US/Eastern). {hint}"
         )
+
     last = days_in_year(eastern.year)
     if eastern.day > last:
         raise DateError(
             f"The {eastern.year} event has only days 1-{last}, so there is no puzzle for "
             f"December {eastern.day}. {hint}"
         )
+
     return eastern.year, eastern.day
 
 
@@ -83,8 +89,11 @@ def resolve_puzzle(
     if day is None:
         if year is not None:
             raise DateError("A year was given without a day.")
+
         year, day = current_puzzle(now)
     elif year is None:
         year = now_eastern(now).year
+
     validate_puzzle(year, day, now)
+
     return year, day

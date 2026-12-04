@@ -6,54 +6,28 @@ import html
 import re
 from collections.abc import Callable
 from pathlib import Path
-from string import Template
 
 from .client import AocClient
 from .errors import AocError
-from .paths import ROOT, input_path, solution_path
-
-SOLUTION_TEMPLATE = Template('''\
-"""Advent of Code $year, day $day - $url"""
-import sys
-from pathlib import Path
-
-# Boilerplate: lets `python solutions/$year/day$day2.py` find `lib`.
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
-from lib.runner import run_file  # noqa: E402
-from lib.utils import lines, ints, grid  # noqa: E402,F401
-
-
-def parse(data: str):
-    return data.strip().splitlines()
-
-
-def part1(data) -> int | str:
-    pass
-
-
-def part2(data) -> int | str:
-    pass
-
-
-if __name__ == "__main__":
-    run_file(__file__)  # flags: --example, --part 1|2, --pdb
-''')
+from .paths import ROOT, input_path
+from .registry import PYTHON, get_language
 
 
 def puzzle_url(year: int, day: int) -> str:
     return f"https://adventofcode.com/{year}/day/{day}"
 
 
-def create_solution(year: int, day: int, root: Path = ROOT) -> tuple[Path, bool]:
+def create_solution(year: int, day: int, root: Path = ROOT, lang: str = PYTHON) -> tuple[Path, bool]:
     """Write the stub unless the file exists. Returns (path, created)."""
-    path = solution_path(year, day, root)
+    language = get_language(lang)
+    path = language.solution_path(year, day, root)
+
     if path.exists():
         return path, False
 
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        SOLUTION_TEMPLATE.substitute(
+        language.template().substitute(
             year=year, day=day, day2=f"{day:02d}", url=puzzle_url(year, day)))
 
     return path, True
@@ -85,6 +59,7 @@ def extract_example(page: str) -> str | None:
         return None
 
     text = html.unescape(re.sub(r"<[^>]+>", "", m.group(1)))
+
     return text.strip("\n") + "\n" if text.strip() else None
 
 
@@ -112,4 +87,5 @@ def ensure_example(get_client: Callable[[], AocClient], year: int, day: int, roo
         return path, "empty"
 
     path.write_text(example)
+
     return path, "extracted"

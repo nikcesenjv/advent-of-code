@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 
 # (row, col) offsets
 DIRS4 = [(-1, 0), (0, 1), (1, 0), (0, -1)]  # up, right, down, left
@@ -17,6 +18,11 @@ def lines(data: str) -> list[str]:
 def ints(text: str) -> list[int]:
     """All (possibly negative) integers found in `text`."""
     return [int(m) for m in re.findall(r"-?\d+", text)]
+
+
+def counter(text: str) -> Counter[int]:
+    """How often each integer occurs in `text`, in order of first appearance."""
+    return Counter(ints(text))
 
 
 def grid(data: str) -> list[list[str]]:

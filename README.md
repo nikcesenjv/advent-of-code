@@ -2,8 +2,63 @@
 
 CLI that scaffolds each puzzle day, downloads your input, extracts the example,
 runs your solution and submits answers - so you only write `parse`, `part1`, `part2`.
+Solutions in Python, Java and Go, each in its own container.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  you([aoc.py<br>orchestrator]) -->|input on stdin| py[Python container]
+  you --> java[Java container]
+  you --> go[Go container]
+  py -->|answer on stdout| you
+  you <-->|only the orchestrator| aoc[(adventofcode.com)]
+```
+
+- **One language = one folder = one container.** `languages/<name>/` holds its `Dockerfile`, config,
+  template and helpers.
+- **One contract:** input on stdin, part number as the argument, only the answer on stdout.
+- **Isolation:** each run is a throwaway container without network; it sees `solutions/` and its own
+  language folder, read-only. `.env` and the session cookie never reach it.
+- **CI** (`.github/workflows/ci.yml`): unit tests, then every language container is built and run on
+  made-up input (`python ci/smoke.py`).
+
+```text
+aoc.py                    CLI (orchestrator)
+lib/                      shared code: AoC client, scaffolding, registry, runner, dates, state
+languages/<name>/         Dockerfile, language.toml, template.<ext>.tmpl, helpers
+solutions/<year>/<name>/  your solutions
+inputs/<year>/            puzzle inputs and examples (git-ignored)
+Dockerfile, compose.yaml  the orchestrator itself, for use without local Python
+ci/, tests/
+```
+
+## Running with Docker only (no local Python)
+
+Needs Docker Desktop (or Docker Engine with Compose). Run everything from the project root.
+
+```bash
+cp .env.example .env     # then edit it, see below
+docker compose build
+```
+
+| Command | What it does |
+| --- | --- |
+| `docker compose run --rm aoc --new 3` | Scaffold a day |
+| `docker compose run --rm aoc --run 3 --lang go` | Run a solution |
+| `docker compose run --rm aoc --submit 1 3` | Submit |
+| `docker compose run --rm test` | Tests |
+
+- The project folder is mounted into the container, so solutions, inputs, `.env` and the
+  submission log stay on your machine.
+- Rebuild (`docker compose build`) after changing the requirements.
+- `aoc` mounts the Docker socket to start the language containers. That gives it full control
+  of Docker on your machine.
+- Tested on macOS. On Linux, files created by the container are owned by root. On Windows, use WSL2.
 
 ## Setup
+
+Running solutions needs Docker Desktop. For the CLI on your machine:
 
 ```bash
 python3.13 -m venv .venv && source .venv/bin/activate
@@ -36,7 +91,8 @@ Treat it like a password: `.env` is git-ignored, never share it.
 | `python aoc.py --run 5 2024 --part 2` | Run only one part |
 | `python aoc.py --submit 1 [DAY [YEAR]]` | Run part 1, confirm, submit (`-y` skips the prompt) |
 
-`--new` creates `solutions/<year>/dayXX.py` (never overwrites an existing one),
+`--new` creates `solutions/<year>/python/dayXX.py` (or a file for each language listed with
+`--lang`; existing files are never overwritten),
 downloads `inputs/<year>/dayXX.txt` (only if not cached), extracts the example
 from the puzzle page into `dayXX_example.txt` (first `<pre><code>` block - always
 double-check it; if extraction fails you get an empty file to paste into) and
@@ -59,27 +115,54 @@ def part2(data) -> int | str:
     ...
 ```
 
-The runner finds the input from the file's year/day, calls `parse` and passes the
-result to each part (`parse` runs fresh per part, so mutating `data` in part 1 is safe).
-Helpers in `aoc_lib/utils.py`: `lines`, `ints`, `grid`, `paragraphs`, `DIRS4`, `DIRS8`, `in_bounds`.
+`parse` runs fresh per part, so mutating `data` in part 1 is safe. Python helpers are in
+`languages/python/utils.py`: `lines`, `ints`, `grid`, `paragraphs`, `DIRS4`, `DIRS8`, `in_bounds`.
+Java and Go templates look the same, with helpers in `languages/java/Utils.java` and
+`languages/go/utils.go` (Go module `aoc`, see `go.mod`).
+
+## Languages
+
+The default is `py`; choose others with `--lang`:
+
+```bash
+python aoc.py --new 3 --lang go          # only the Go file
+python aoc.py --new 3 --lang py go       # Python and Go
+python aoc.py --run 3 --lang java --example
+python aoc.py --submit 1 3 --lang go
+```
+
+- A container image is built from the language's `Dockerfile` on first use and rebuilt when that file
+  changes. Containers have no network, so add third-party packages in the `Dockerfile`.
+- Build and run times are measured inside the container.
+- `--run` on the real input says whether the answer matches one already accepted through `--submit`.
+- Print debug output freely in Python; in Java and Go send it to stderr.
+
+### Adding a language
+
+Create `languages/<name>/` - no other code changes:
+
+1. `Dockerfile` - a Debian-based image of the language (the runner needs `bash`).
+2. `language.toml` - `ext`, `run` (`{src}` = solution file, `{out}` = build result) and, for compiled
+   languages, `build`. Optional: `key` (the `--lang` value), `mounts` (extra project files).
+3. `template.<ext>.tmpl` - a new solution; placeholders `$year`, `$day`, `$day2`, `$url` (a literal `$` is `$$`).
 
 ## Debugging
 
-- **Run one file directly**: `python solutions/2024/day05.py` - year/day come from the path.
+Python solutions can also run directly on your machine (PyCharm, VS Code, terminal):
+
+- **Run one file**: `python solutions/2024/python/day05.py` - year/day come from the path.
   Flags: `--example`, `--part 1|2`, `--pdb`.
-- **One part on the example**: `python solutions/2024/day05.py --example --part 1`
-- **Breakpoints**: put `breakpoint()` anywhere in your code and run as above.
-- **Post-mortem**: `--pdb` (also on `aoc.py --run`) drops into pdb when a part raises.
-- **VS Code**: `.vscode/launch.json` has configs that debug the *currently open* solution file
-  (example / real input / part 1 / part 2) - set breakpoints and press F5.
-- **Tests**: `python -m pytest` (dates, day-count 25 vs 12, unlock boundary, parsing, caching, throttling).
+- **Breakpoints**: set them in your editor, or put `breakpoint()` in the code and run the file directly.
+- **Post-mortem**: `--pdb` (also on `aoc.py --run`, which then runs Python locally) drops into pdb when a part raises.
+- **VS Code**: `.vscode/launch.json` debugs the currently open solution file.
+- **Tests**: `python -m pytest`.
 
 ## Rules this tool follows (AoC automation etiquette)
 
 - **Caching**: the input is downloaded once; if the file exists the server is not contacted (only `--force` re-downloads). The puzzle page is fetched only to extract a missing example.
-- **Throttling**: at least 3 seconds between requests, enforced across separate runs (`MIN_INTERVAL` in `aoc_lib/client.py`). No automatic retries.
+- **Throttling**: at least 3 seconds between requests, enforced across separate runs (`MIN_INTERVAL` in `lib/client.py`). No automatic retries.
 - **User-Agent**: every request carries `AOC_USER_AGENT` with your contact; the tool refuses to run without it.
 - Unlocked-only: nothing is requested for puzzles that are not unlocked yet (midnight US/Eastern = 06:00 in Slovenia) or outside the event's day range.
 - Inputs and `.env` are git-ignored; please don't publish your inputs.
 
-The event length lives in one place: `aoc_lib/dates.py` (`days_in_year`: 25 days up to 2024, 12 from 2025).
+The event length lives in one place: `lib/dates.py` (`days_in_year`: 25 days up to 2024, 12 from 2025).
