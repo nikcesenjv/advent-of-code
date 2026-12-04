@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Compile every solution in its language's container; nothing is executed.
 
-No puzzle input is needed. Run: `python ci/check_solutions.py`.
+No puzzle input is needed. Run: `python ci/check_solutions.py [LANG ...]`
+(default: all languages).
 """
 
 import subprocess
@@ -12,11 +13,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from lib.registry import LANGUAGES  # noqa: E402
+from lib.registry import CHOICES, get_language  # noqa: E402
 from lib.runner import WORKDIR, build_script, docker_command, ensure_image  # noqa: E402
 
 checked, failed = 0, []
-for language in LANGUAGES.values():
+for language in map(get_language, sys.argv[1:] or CHOICES):
     command = language.check or language.build
     files = sorted(ROOT.glob(f"solutions/*/{language.folder}/day*.{language.ext}"))
     if not command or not files:

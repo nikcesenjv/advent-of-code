@@ -2,16 +2,14 @@
 
 CLI that scaffolds each puzzle day, downloads your input, extracts the example,
 runs your solution and submits answers - so you only write `parse`, `part1`, `part2`.
-Solutions in Python, Java and Go, each in its own container.
+Supports 10 languages (Python, Java, Go, JavaScript, TypeScript, Ruby, PHP, C, Rust, Bash), each in its own container.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  you([aoc.py<br>orchestrator]) -->|input on stdin| py[Python container]
-  you --> java[Java container]
-  you --> go[Go container]
-  py -->|answer on stdout| you
+  you([aoc.py<br>orchestrator]) -->|input on stdin| lang[one container per language<br>py, java, go, js, ts, rb, php, c, rust, bash]
+  lang -->|answer on stdout| you
   you <-->|only the orchestrator| aoc[(adventofcode.com)]
 ```
 
@@ -20,8 +18,11 @@ flowchart LR
 - **One contract:** input on stdin, part number as the argument, only the answer on stdout.
 - **Isolation:** each run is a throwaway container without network; it sees `solutions/` and its own
   language folder, read-only. `.env` and the session cookie never reach it.
-- **CI** (`.github/workflows/ci.yml`): unit tests, every language container is built and run on
-  made-up input (`python ci/smoke.py`), and every solution is compiled (`python ci/check_solutions.py`).
+- **CI** (`.github/workflows/ci.yml`): unit tests, the orchestrator container, and one parallel job
+  per language (the list is read from `languages/`) that builds its container, runs it on made-up
+  input (`ci/smoke.py`) and compiles its solutions (`ci/check_solutions.py`).
+- **No Kubernetes, on purpose:** containers are short-lived, run one at a time on one machine and
+  have no network, so there is nothing for a cluster to manage.
 
 ```text
 aoc.py                    CLI (orchestrator)
@@ -117,8 +118,22 @@ def part2(data) -> int | str:
 
 `parse` runs fresh per part, so mutating `data` in part 1 is safe. Python helpers are in
 `languages/python/utils.py`: `lines`, `ints`, `grid`, `paragraphs`, `DIRS4`, `DIRS8`, `in_bounds`.
-Java and Go templates look the same, with helpers in `languages/java/Utils.java` and
-`languages/go/utils.go` (Go module `aoc`, see `go.mod`).
+The other templates follow the same idea, with helpers next to each template:
+
+| `--lang` | Folder | Helpers | Debug output |
+| --- | --- | --- | --- |
+| `py` | `python` | `utils.py` | `print` |
+| `java` | `java` | `Utils.java` | `System.err` |
+| `go` | `go` | `utils.go` (Go module `aoc`, see `go.mod`) | `os.Stderr` |
+| `js` | `javascript` | `utils.js` | `console.error` |
+| `ts` | `typescript` | `utils.ts` | `console.error` |
+| `rb` | `ruby` | `utils.rb` | `warn` |
+| `php` | `php` | `utils.php` | `fwrite(STDERR, ...)` |
+| `c` | `c` | `utils.h` (`lines`, `ints`, `in_bounds`, `DIRS4/8`) | `fprintf(stderr, ...)` |
+| `rust` | `rust` | `utils.rs` | `eprintln!` |
+| `bash` | `bash` | `utils.sh` (`lines`, `ints`, `counter`) | `echo ... >&2` |
+
+Day 1 of 2026 is solved in all ten languages (`solutions/2026/*/day01.*`).
 
 ## Languages
 
@@ -135,7 +150,7 @@ python aoc.py --submit 1 3 --lang go
   changes. Containers have no network, so add third-party packages in the `Dockerfile`.
 - Build and run times are measured inside the container.
 - `--run` on the real input says whether the answer matches one already accepted through `--submit`.
-- Print debug output freely in Python; in Java and Go send it to stderr.
+- Print debug output freely in Python; in the other languages send it to stderr (see the table above).
 
 ### Adding a language
 

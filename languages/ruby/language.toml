@@ -1,0 +1,4 @@
+key = "rb"
+ext = "rb"
+run = "ruby {src}"
+check = "ruby -c {src} >&2"

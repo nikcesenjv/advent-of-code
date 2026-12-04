@@ -1,0 +1,4 @@
+key = "js"
+ext = "js"
+run = "node {src}"
+check = "node --check {src}"

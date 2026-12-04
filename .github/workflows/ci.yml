@@ -3,7 +3,8 @@ name: CI
 on: [push, pull_request]
 
 jobs:
-  test:
+  tests:
+    name: Unit tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -11,13 +12,45 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -r requirements-dev.txt
-      - name: Unit tests
-        run: python -m pytest
-      - name: Every language container builds and runs
-        run: python ci/smoke.py
-      - name: Every solution compiles
-        run: python ci/check_solutions.py
-      - name: Orchestrator container
-        run: |
-          docker compose build
-          docker compose run --rm -T test
+      - run: python -m pytest
+
+  # reads the list from languages/, so a new language needs no change here
+  discover:
+    name: Find languages
+    runs-on: ubuntu-latest
+    outputs:
+      languages: ${{ steps.list.outputs.languages }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - id: list
+        run: python -c 'import json; from lib.registry import CHOICES; print("languages=" + json.dumps(CHOICES))' >> "$GITHUB_OUTPUT"
+
+  language:
+    name: ${{ matrix.language }}
+    needs: discover
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false # one broken language does not hide the others
+      matrix:
+        language: ${{ fromJSON(needs.discover.outputs.languages) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - name: Container builds and runs
+        run: python ci/smoke.py ${{ matrix.language }}
+      - name: Solutions compile
+        run: python ci/check_solutions.py ${{ matrix.language }}
+
+  orchestrator:
+    name: Orchestrator container
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose build
+      - run: docker compose run --rm -T test
