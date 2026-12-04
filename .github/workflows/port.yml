@@ -1,0 +1,196 @@
+name: Port
+
+on:
+  push:
+    branches: [main]
+    paths: ["solutions/*/python/**"]
+  workflow_dispatch:
+    inputs:
+      day:
+        description: Day
+        required: true
+        type: number
+      year:
+        description: Year
+        required: true
+        type: number
+      langs:
+        description: "Languages, space separated (empty: all missing)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: port
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Find missing ports
+    runs-on: ubuntu-latest
+    outputs:
+      days: ${{ steps.list.outputs.days }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - id: list
+        env:
+          EVENT: ${{ github.event_name }}
+          DAY: ${{ inputs.day }}
+          YEAR: ${{ inputs.year }}
+          ONLY: ${{ inputs.langs }}
+          RANGE: ${{ github.event.before }}..${{ github.sha }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            days=$(python ci/missing_ports.py "$DAY" "$YEAR" --json --lang $ONLY)
+          else
+            days=$(python ci/missing_ports.py --changed "$RANGE" --json)
+          fi
+          echo "days=$days" >> "$GITHUB_OUTPUT"
+
+  port:
+    name: Port ${{ matrix.puzzle.year }} day ${{ matrix.puzzle.day }}
+    needs: plan
+    if: needs.plan.outputs.days != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        puzzle: ${{ fromJSON(needs.plan.outputs.days) }}
+    env:
+      DAY: ${{ matrix.puzzle.day }}
+      YEAR: ${{ matrix.puzzle.year }}
+      LANGS: ${{ matrix.puzzle.langs }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # the agent gets no git token
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install requirements
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -r requirements.txt
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch input
+        env:
+          AOC_SESSION: ${{ secrets.AOC_SESSION }}
+          AOC_USER_AGENT: ${{ secrets.AOC_USER_AGENT }}
+        run: python aoc.py --new "$DAY" "$YEAR"
+
+      - name: Is the Python solution complete?
+        id: python
+        run: |
+          code=0
+          python ci/check_complete.py "$DAY" "$YEAR" || code=$?
+          if [ "$code" = 3 ]; then echo "ready=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          exit "$code"
+
+      - name: Install Claude Code
+        if: steps.python.outputs.ready == 'true'
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Port with Claude
+        if: steps.python.outputs.ready == 'true'
+        continue-on-error: true # whatever passes verification is still collected
+        timeout-minutes: 40
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: | # the log is public, so the agent's output is not shown
+          claude -p "/port $DAY $YEAR $LANGS" --model sonnet --max-turns 100 \
+            --allowedTools "Bash,Read,Write,Edit,Glob,Grep" > /dev/null 2>&1 \
+            || { echo "The Claude step failed."; exit 1; }
+
+      - name: Collect solution files
+        if: steps.python.outputs.ready == 'true'
+        run: |
+          mkdir -p out/solutions
+          cp -R "solutions/$YEAR" out/solutions/
+          find out -type l -delete
+
+      - uses: actions/upload-artifact@v7
+        if: steps.python.outputs.ready == 'true'
+        with:
+          name: ports-${{ matrix.puzzle.year }}-${{ matrix.puzzle.day }}
+          path: out
+          retention-days: 1
+          overwrite: true
+
+  # a fresh machine: nothing the agent did can influence the checks or reach the write token
+  verify:
+    name: Verify ${{ matrix.puzzle.year }} day ${{ matrix.puzzle.day }}
+    needs: [plan, port]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.days != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        puzzle: ${{ fromJSON(needs.plan.outputs.days) }}
+    env:
+      DAY: ${{ matrix.puzzle.day }}
+      YEAR: ${{ matrix.puzzle.year }}
+      LANGS: ${{ matrix.puzzle.langs }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: ports
+        continue-on-error: true # no artifact: nothing was ported for this day
+        uses: actions/download-artifact@v8
+        with:
+          name: ports-${{ matrix.puzzle.year }}-${{ matrix.puzzle.day }}
+          path: ${{ runner.temp }}/ports
+
+      - uses: actions/setup-python@v7
+        if: steps.ports.outcome == 'success'
+        with:
+          python-version: "3.13"
+      - name: Install requirements
+        if: steps.ports.outcome == 'success'
+        run: pip install -r requirements.txt
+
+      - name: Fetch input
+        if: steps.ports.outcome == 'success'
+        env:
+          AOC_SESSION: ${{ secrets.AOC_SESSION }}
+          AOC_USER_AGENT: ${{ secrets.AOC_USER_AGENT }}
+        run: python aoc.py --new "$DAY" "$YEAR"
+
+      - name: Verify
+        if: steps.ports.outcome == 'success'
+        run: |
+          code=0
+          python ci/collect_ports.py "$RUNNER_TEMP/ports" "$DAY" "$YEAR" $LANGS > "$RUNNER_TEMP/report.md" || code=$?
+          cat "$RUNNER_TEMP/report.md" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
+      - name: Open pull request
+        if: steps.ports.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="port/$YEAR-day$DAY-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add solutions
+          git commit -m "Port $YEAR day $DAY (AI)"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" --title "Port $YEAR day $DAY (AI)" --body-file "$RUNNER_TEMP/report.md"

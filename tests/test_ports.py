@@ -2,7 +2,7 @@ import pytest
 
 from lib import ports
 from lib.errors import AocError
-from lib.registry import CHOICES, PYTHON
+from lib.registry import CHOICES, PYTHON, get_language
 from lib.scaffold import create_solution
 
 
@@ -60,3 +60,27 @@ def test_verify_ports_needs_a_python_answer(monkeypatch):
     monkeypatch.setattr(ports, "answers", fake_answers({PYTHON: {1: None, 2: None}}))
     with pytest.raises(AocError):
         ports.verify_ports(2024, 5, ["go"])
+
+
+@pytest.mark.parametrize("day, result, complete", [
+    (5, {1: "1", 2: "2"}, True),
+    (5, {1: "1", 2: None}, False),
+    (25, {1: "1", 2: None}, True),
+])
+def test_only_complete_python_solutions_get_ported(monkeypatch, day, result, complete):
+    monkeypatch.setattr(ports, "answers", fake_answers({PYTHON: result}))
+    assert ports.is_complete(2024, day) is complete
+
+
+@pytest.mark.parametrize("problem", [None, "differs"])
+def test_collect_keeps_only_passing_ports(tmp_path, monkeypatch, problem):
+    source, target = tmp_path / "source", tmp_path / "target"
+    written, _ = create_solution(2024, 5, source, lang="go")
+    written.write_text("package main")
+    create_solution(2024, 5, source, lang="rb")
+    monkeypatch.setattr(ports, "check_port", lambda *_: problem)
+
+    results = ports.collect_ports(source, 2024, 5, ["go", "rb"], target)
+
+    assert results == {"go": problem, "rb": "not written"}
+    assert get_language("go").solution_path(2024, 5, target).exists() is (problem is None)

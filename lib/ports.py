@@ -7,8 +7,9 @@ import subprocess
 from collections.abc import Iterable
 from pathlib import Path
 
+from .dates import days_in_year
 from .errors import AocError
-from .paths import ROOT
+from .paths import ROOT, input_path
 from .registry import CHOICES, PYTHON, get_language
 from .runner import run_day
 from .scaffold import create_solution, render_solution
@@ -83,5 +84,58 @@ def verify_ports(
 
         except AocError as e:
             results[key] = str(e)
+
+    return results
+
+
+def is_complete(year: int, day: int, root: Path = ROOT) -> bool:
+    """Does Python solve every part the day has? The last day of an event has no part 2."""
+    result = answers(PYTHON, year, day, root=root)
+
+    return result.get(1) is not None and (result.get(2) is not None or day == days_in_year(year))
+
+
+def check_port(key: str, year: int, day: int, root: Path = ROOT) -> str | None:
+    """None if the port matches Python on the real input and, where Python can run it, the example."""
+    problem = verify_ports(year, day, [key], root=root)[key]
+    example = input_path(year, day, example=True, root=root)
+    if problem or not (example.exists() and example.read_text().strip()):
+        return problem
+
+    try:
+        problem = verify_ports(year, day, [key], example=True, root=root)[key]
+
+    except AocError:
+        return None
+
+    return f"on the example: {problem}" if problem else None
+
+
+def collect_ports(
+    source: Path, year: int, day: int, keys: Iterable[str], root: Path = ROOT
+) -> dict[str, str | None]:
+    """Take ports written in `source` into `root`, keeping only those that pass."""
+    results: dict[str, str | None] = {}
+    for key in keys:
+        language = get_language(key)
+        written = language.solution_path(year, day, source)
+        if written.is_symlink() or not is_written(key, year, day, source):
+            results[key] = "not written"
+            continue
+
+        target = language.solution_path(year, day, root)
+        before = target.read_bytes() if target.exists() else None
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(written.read_bytes())
+        results[key] = check_port(key, year, day, root)
+
+        if results[key] is None:
+            continue
+
+        if before is None:
+            target.unlink()
+
+        else:
+            target.write_bytes(before)
 
     return results

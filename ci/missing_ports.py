@@ -3,11 +3,13 @@
 
     python ci/missing_ports.py DAY YEAR [--create]
     python ci/missing_ports.py --changed A..B [--create]
+    (add --json for the workflow's job matrix)
 
 Prints one `YEAR DAY LANG ...` line per day with missing ports.
 """
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -23,23 +25,31 @@ parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 parser.add_argument("puzzle", nargs="*", type=int, metavar="N", help="DAY YEAR")
 parser.add_argument("--changed", metavar="A..B", help="take the days from a git range")
 parser.add_argument("--create", action="store_true", help="also write the empty stubs")
+parser.add_argument("--json", action="store_true", help="print a JSON list of days")
+parser.add_argument("--lang", nargs="*", default=[], help="only these languages (none: all)")
 args = parser.parse_args()
 
 if bool(args.changed) == bool(args.puzzle) or len(args.puzzle) not in (0, 2):
     parser.error("give either DAY YEAR or --changed A..B")
 
+found = []
 try:
     days = changed_days(args.changed) if args.changed else [(args.puzzle[1], args.puzzle[0])]
     for year, day in days:
         find_solution(get_language(PYTHON), year, day)
-        keys = missing_ports(year, day)
+        keys = [key for key in missing_ports(year, day) if not args.lang or key in args.lang]
         if not keys:
             continue
 
         if args.create:
             scaffold_ports(year, day, keys)
 
-        print(year, day, *keys)
+        found.append({"year": year, "day": day, "langs": " ".join(keys)})
+        if not args.json:
+            print(year, day, *keys)
 
 except AocError as e:
     sys.exit(f"error: {e}")
+
+if args.json:
+    print(json.dumps(found))

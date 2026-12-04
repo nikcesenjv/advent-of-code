@@ -35,3 +35,4 @@ Run everything from the project root, with `.venv/bin/python`.
 - Watch integer overflow, negative division and modulo, which differ from Python.
 - A missing input is fetched by the user with `python aoc.py --new DAY YEAR`.
 - Do not commit or push unless asked.
+- In GitHub Actions the log may be public: never print inputs or answers.
