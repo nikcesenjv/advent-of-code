@@ -4,8 +4,6 @@ Nik Česenj Vodovnik
 
 import sys
 from pathlib import Path
-
-from collections import Counter
 from math import prod
 
 # Boilerplate: lets `python solutions/2026/python/day01.py` find `languages`.
@@ -19,12 +17,14 @@ def parse(data: str):
     return counter(data)
 
 
-# Helper function
+# Helper methods
 def top3_product(counts: dict[int, int], most_common: bool):
     counts = sorted(counts.items(), key=lambda p: p[1], reverse=most_common)
+
     return prod(id_ for id_, _ in counts[:3])
 
 
+# Solutions
 def part1(data) -> int | str:
     return top3_product(data, most_common=True)
 

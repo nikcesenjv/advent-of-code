@@ -11,7 +11,7 @@ class Solution {
         return Utils.counter(data);
     }
 
-    // Helper function
+    // Helper methods
     static long top3Product(Map<Long, Integer> counts, boolean mostCommon) {
         Comparator<Map.Entry<Long, Integer>> byCount = Map.Entry.comparingByValue();
 
