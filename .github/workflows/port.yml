@@ -1,9 +1,7 @@
 name: Port
 
+# started by hand only, so AI usage is spent when you decide
 on:
-  push:
-    branches: [main]
-    paths: ["solutions/*/python/**"]
   workflow_dispatch:
     inputs:
       day:
@@ -34,25 +32,17 @@ jobs:
       days: ${{ steps.list.outputs.days }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - run: pip install -r requirements.txt
       - id: list
         env:
-          EVENT: ${{ github.event_name }}
           DAY: ${{ inputs.day }}
           YEAR: ${{ inputs.year }}
           ONLY: ${{ inputs.langs }}
-          RANGE: ${{ github.event.before }}..${{ github.sha }}
         run: |
-          if [ "$EVENT" = workflow_dispatch ]; then
-            days=$(python ci/missing_ports.py "$DAY" "$YEAR" --json --lang $ONLY)
-          else
-            days=$(python ci/missing_ports.py --changed "$RANGE" --json)
-          fi
+          days=$(python ci/missing_ports.py "$DAY" "$YEAR" --json --lang $ONLY)
           echo "days=$days" >> "$GITHUB_OUTPUT"
 
   port:
@@ -151,6 +141,8 @@ jobs:
       LANGS: ${{ matrix.puzzle.langs }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # only the last step gets a token
       - id: ports
         continue-on-error: true # no artifact: nothing was ported for this day
         uses: actions/download-artifact@v8
@@ -177,14 +169,16 @@ jobs:
         if: steps.ports.outcome == 'success'
         run: |
           code=0
-          python ci/collect_ports.py "$RUNNER_TEMP/ports" "$DAY" "$YEAR" $LANGS > "$RUNNER_TEMP/report.md" || code=$?
-          cat "$RUNNER_TEMP/report.md" | tee -a "$GITHUB_STEP_SUMMARY"
+          python ci/collect_ports.py "$RUNNER_TEMP/ports" "$DAY" "$YEAR" $LANGS > "$RUNNER_TEMP/output.txt" || code=$?
+          cat "$RUNNER_TEMP/output.txt"
+          sed -n '/^- /p' "$RUNNER_TEMP/output.txt" | tee "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
 
       - name: Open pull request
         if: steps.ports.outcome == 'success'
         env:
-          GH_TOKEN: ${{ github.token }}
+          # a pull request opened with a personal token starts CI without manual approval
+          GH_TOKEN: ${{ secrets.PORT_PR_TOKEN || github.token }}
         run: |
           branch="port/$YEAR-day$DAY-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           git config user.name "github-actions[bot]"
@@ -192,5 +186,6 @@ jobs:
           git switch -c "$branch"
           git add solutions
           git commit -m "Port $YEAR day $DAY (AI)"
+          gh auth setup-git
           git push origin "$branch"
           gh pr create --base main --head "$branch" --title "Port $YEAR day $DAY (AI)" --body-file "$RUNNER_TEMP/report.md"
