@@ -20,8 +20,7 @@ def part1(data) -> int | str:
     total = 0
     for top, upper in enumerate(data):
         for side, lower in enumerate(data[top + 1:], start=1):
-            both = upper & lower
-            total += (both & (both >> side)).bit_count()
+            total += ((both := upper & lower) & (both >> side)).bit_count()
 
     return total
 
@@ -34,9 +33,10 @@ def part2(data) -> int | str:
     total = 0
     for a in trees:
         for b in trees:
-            if a != b:
-                side = (b - a) * 1j
-                total += b + side in trees and a + side in trees
+            if a == b: continue
+
+            side = (b - a) * 1j
+            total += b + side in trees and a + side in trees
 
     return total // 4
 

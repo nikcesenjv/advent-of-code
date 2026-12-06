@@ -17,10 +17,7 @@ def parse(data: str):
 
 
 def fits(barcode: str, period: int) -> bool:
-    return all(
-        len(set(barcode[start::period]) - {"?"}) <= 1
-        for start in range(period)
-    )
+    return all(len(set(barcode[start::period]) - {"?"}) <= 1 for start in range(period))
 
 
 def shortest_period(barcode: str) -> int:
